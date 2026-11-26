@@ -9,6 +9,7 @@ use axenox\ETL\Common\Traits\BypassDataAuthorizationStepTrait;
 use axenox\ETL\Common\Traits\PreventDuplicatesStepTrait;
 use axenox\ETL\Events\Flow\OnAfterETLStepRun;
 use axenox\ETL\Interfaces\APISchema\APIObjectSchemaInterface;
+use axenox\ETL\Interfaces\APISchema\APIPropertyInterface;
 use axenox\ETL\Interfaces\ETLStepInterface;
 use axenox\ETL\Interfaces\NoteInterface;
 use exface\Core\Behaviors\PreventDuplicatesBehavior;
@@ -18,15 +19,21 @@ use exface\Core\CommonLogic\DataSheets\Mappings\DataColumnMapping;
 use axenox\ETL\Common\FlowStepLogBook;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\DataTypes\ArrayDataType;
+use exface\Core\DataTypes\DataSheetDataType;
+use exface\Core\DataTypes\JsonDataType;
 use exface\Core\DataTypes\MessageTypeDataType;
+use exface\Core\DataTypes\RelationCardinalityDataType;
 use exface\Core\Exceptions\DataSheets\DataMatcherError;
 use exface\Core\Exceptions\DataSheets\DataSheetInvalidValueError;
+use exface\Core\Exceptions\DataTypes\JsonSchemaValidationError;
 use exface\Core\Exceptions\InvalidArgumentException;
 use exface\Core\Exceptions\RuntimeException;
 use exface\Core\Factories\DataSheetFactory;
 use axenox\ETL\Interfaces\ETLStepResultInterface;
 use exface\Core\Factories\DataSheetMapperFactory;
+use exface\Core\Factories\DataTypeFactory;
 use exface\Core\Factories\MetaObjectFactory;
+use exface\Core\Factories\RelationPathFactory;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
 use exface\Core\Interfaces\DataSheets\DataSheetMapperInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
@@ -614,8 +621,12 @@ class JsonApiToDataSheet extends AbstractAPISchemaPrototype
     }
 
     /**
+     * Save a parent datasheet and its nested collections atomically.
+     * 
+     * @param string $operation
      * @param DataSheetInterface $data
      * @return DataSheetInterface
+     * @throws \Throwable
      */
     protected function writeTransaction(
         string              $operation,
@@ -637,6 +648,10 @@ class JsonApiToDataSheet extends AbstractAPISchemaPrototype
                 $data->dataCreate(false, $transaction);
             }
         } catch (\Throwable $e) {
+            // Nested writes share the parent's transaction; roll back all changes if any child fails.
+            if ($transaction->isOpen()) {
+                $transaction->rollback();
+            }
             throw $e;
         }
 
@@ -692,13 +707,22 @@ class JsonApiToDataSheet extends AbstractAPISchemaPrototype
 
     /**
      * 
+     * Build automatic attribute and collection mappings for an API object.
+     * 
+     * Child collections are parsed and mapped before their wrapper is passed
+     * through a column mapping. Step-level custom mappings belong only to the
+     * root input, not to each child object.
+     * 
      * @param MetaObjectInterface      $fromObj
      * @param APIObjectSchemaInterface $toObjectSchema
+     * @param bool $includeCustomMapper Apply step-level mappings only to the top-level input.
      * @return DataSheetMapperInterface
+     * @throws InvalidArgumentException
      */
     protected function getPropertiesToDataSheetMapper(
         MetaObjectInterface $fromObj, 
-        APIObjectSchemaInterface $toObjectSchema
+        APIObjectSchemaInterface $toObjectSchema,
+        bool $includeCustomMapper = true
     ) : DataSheetMapperInterface
     {
         $col2col = [];
@@ -706,7 +730,20 @@ class JsonApiToDataSheet extends AbstractAPISchemaPrototype
         $object = $toObjectSchema->getMetaObject();
 
         foreach ($toObjectSchema->getProperties() as $propName => $propSchema) {
+            // Shared schemas may contain response-only fields that must not create write mappings.
+            if ($propSchema->isReadOnly()) {
+                continue;
+            }
             switch (true) {
+                // Child rows are already mapped recursively; pass their datasheet to the bound relation.
+                case $propSchema->isBoundToSubsheet():
+                    $this->getWritableSubsheetSchema($propSchema);
+                    $col2col[] = [
+                        'from' => $propName,
+                        'to' => $propSchema->getRelationAlias(),
+                        'ignore_if_missing_from_column' => ! $propSchema->isRequired()
+                    ];
+                    break;
                 // If a x-lookup is used, transform into a lookup mapping.
                 case null !== $lookup = $propSchema->getLookupUxon():
                     // If this property wasn't set explicitly, we make the lookup optional if its attribute isn't required.
@@ -776,7 +813,7 @@ class JsonApiToDataSheet extends AbstractAPISchemaPrototype
         }
         
         // We apply custom mappings last as their results would be overridden by any mapping from the OpenAPI definition.
-        if (null !== $customMapperUxon = $this->getPropertiesToDataMapperUxon()) {
+        if ($includeCustomMapper && null !== $customMapperUxon = $this->getPropertiesToDataMapperUxon()) {
             foreach ($customMapperUxon->getPropertiesAll() as $prop => $value) {
                 if(!$value instanceof UxonObject) {
                     continue;
@@ -904,13 +941,19 @@ class JsonApiToDataSheet extends AbstractAPISchemaPrototype
         );
         
         foreach ($schema->getProperties() as $propSchema) {
+            // The temporary input object only represents fields accepted by the import route.
+            if ($propSchema->isReadOnly()) {
+                continue;
+            }
             $attrAlias = $propSchema->getPropertyName();
             MetaObjectFactory::addAttributeTemporary(
                 $result,
                 $attrAlias,
                 $attrAlias,
                 '',
-                $propSchema->guessDataType()
+                $propSchema->isBoundToSubsheet()
+                    ? DataTypeFactory::createFromPrototype($this->getWorkbench(), DataSheetDataType::class)
+                    : $propSchema->guessDataType()
             );
         }
         
@@ -918,10 +961,15 @@ class JsonApiToDataSheet extends AbstractAPISchemaPrototype
     }
 
     /**
+     * Parse an input row, mapping nested collections to child datasheets.
      * 
-     * @param array $bodyLine
-     * @param string[] $neededProperties
-     * @return string[]
+     * An omitted collection produces no value. An explicit empty array produces
+     * an empty child datasheet so Core can clear the related collection on update.
+     * 
+     * @param array<string,mixed> $bodyLine
+     * @param APIObjectSchemaInterface $toObjectSchema
+     * @return array<string, mixed>
+     * @throws InvalidArgumentException
      */
     protected function readJsonRow(array $bodyLine, APIObjectSchemaInterface $toObjectSchema) : array
     {
@@ -938,6 +986,45 @@ class JsonApiToDataSheet extends AbstractAPISchemaPrototype
                     break;
                 // Otherwise skip properties, that we are not looking for explicitly
                 case $property === null:
+                    break;
+                // Ignore response-only values even if the caller sends them back to an import route.
+                case $property->isReadOnly():
+                    break;
+                // Keep collection replacement separate from attribute-array conversion to a delimited list.
+                case $property->isBoundToSubsheet():
+                    if (! is_array($value) || ! ArrayDataType::isSequential($value)) {
+                        throw new InvalidArgumentException('Invalid nested collection "' . $propertyName . '": expecting an array of objects; use [] to clear it.');
+                    }
+                    $itemsSchema = $this->getWritableSubsheetSchema($property);
+                    foreach ($value as $rowIdx => $childRow) {
+                        // Scalars and lists cannot be interpreted as child records.
+                        if (! is_array($childRow) || ($childRow !== [] && ArrayDataType::isSequential($childRow))) {
+                            throw new InvalidArgumentException('Invalid nested collection "' . $propertyName . '" at item ' . $rowIdx . ': expecting an object.');
+                        }
+                        // Read-only response fields must not become request validation requirements.
+                        try {
+                            JsonDataType::validateJsonSchema(
+                                json_decode(json_encode((object) $childRow)),
+                                $this->getImportValidationSchema($itemsSchema->getJsonSchema())
+                            );
+                        } catch (JsonSchemaValidationError $error) {
+                            throw new InvalidArgumentException('Invalid nested collection "' . $propertyName . '" at item ' . $rowIdx . ': ' . $error->getMessage(), null, $error);
+                        }
+                    }
+                    $nestedSheet = DataSheetFactory::createFromObject($itemsSchema->getMetaObject());
+                    // Do not run mappings on an empty collection: static mappings could create unwanted rows.
+                    if ($value !== []) {
+                        // Map each child independently so omitted optional lookup fields remain optional.
+                        foreach ($value as $childRow) {
+                            $childInput = $this->readJson([$childRow], $itemsSchema);
+                            $childMapper = $this->getPropertiesToDataSheetMapper($childInput->getMetaObject(), $itemsSchema, false);
+                            $mappedChild = $childMapper->map($childInput, false);
+                            $nestedSheet->addRows($mappedChild->getRows());
+                        }
+                    }
+                    $importData[$colName] = $nestedSheet->exportUxonObject()->toArray();
+                    // Preserve an explicit empty replacement even though Core omits empty rows on export.
+                    $importData[$colName]['rows'] = $nestedSheet->getRows();
                     break;
                 // Array values, that are to be placed in a DataSheet need to be converted to a
                 // delimited list
@@ -967,6 +1054,67 @@ class JsonApiToDataSheet extends AbstractAPISchemaPrototype
         }
 
         return $importData;
+    }
+
+    /**
+     * Adapt a shared response schema for nested request validation.
+     * 
+     * Read-only properties remain recognized for additionalProperties checks,
+     * but their values and required flags do not constrain the request. Apply
+     * the same rule recursively to nested object and array schemas.
+     * 
+     * @param array<string,mixed> $schema
+     * @return array<string, mixed>
+     */
+    protected function getImportValidationSchema(array $schema) : array
+    {
+        $readOnlyNames = [];
+        foreach ($schema['properties'] ?? [] as $name => $property) {
+            // Read-only fields are accepted and later ignored by input parsing.
+            if (($property['readOnly'] ?? false) === true) {
+                $readOnlyNames[] = $name;
+                $schema['properties'][$name] = ['readOnly' => true];
+            } else {
+                $schema['properties'][$name] = $this->getImportValidationSchema($property);
+            }
+        }
+        if (isset($schema['required'])) {
+            $schema['required'] = array_values(array_diff($schema['required'], $readOnlyNames));
+        }
+        if (isset($schema['items']) && is_array($schema['items'])) {
+            $schema['items'] = $this->getImportValidationSchema($schema['items']);
+        }
+        return $schema;
+    }
+
+    /**
+     * Validate a nested write binding and return its child object schema.
+     * 
+     * Core creates nested records through direct one-to-many relations. Restrict
+     * writes to that shape, while leaving more general relation paths available
+     * to the exporter. Core supplies the child foreign key from the parent row.
+     * 
+     * @param APIPropertyInterface $property
+     * @return APIObjectSchemaInterface
+     * @throws InvalidArgumentException
+     */
+    protected function getWritableSubsheetSchema(APIPropertyInterface $property) : APIObjectSchemaInterface
+    {
+        $schema = $property->getItemsObjectSchema();
+        $path = RelationPathFactory::createFromString($property->getObjectSchema()->getMetaObject(), $property->getRelationAlias());
+        // A wrong object binding must fail before any persistence is attempted.
+        if ($schema === null || $schema->getMetaObject() === null || ! $path->getEndObject()->is($schema->getMetaObject())) {
+            throw new InvalidArgumentException('Invalid nested collection "' . $property->getPropertyName() . '": items must declare an x-object-alias matching x-relation-alias.');
+        }
+        // Replacement requires children owned through a single reverse relation.
+        if (count($path->getRelations()) !== 1 || (string) $path->getRelationFirst()->getCardinality() !== RelationCardinalityDataType::ONE_TO_N) {
+            throw new InvalidArgumentException('Cannot import nested collection "' . $property->getPropertyName() . '": expecting a direct one-to-many relation.');
+        }
+        // Collection bindings are not scalar lookup or calculation targets.
+        if ($property->isBoundToCalculation() || $property->hasLookup()) {
+            throw new InvalidArgumentException('Cannot combine x-calculation or x-lookup with nested collection "' . $property->getPropertyName() . '".');
+        }
+        return $schema;
     }
 
     /**

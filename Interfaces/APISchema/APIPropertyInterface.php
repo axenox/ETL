@@ -33,6 +33,38 @@ interface APIPropertyInterface
     public function getPropertyType() : string;
 
     /**
+     * Whether this property represents an array.
+     * 
+     * @return bool
+     */
+    public function isArray() : bool;
+
+    /**
+     * Whether this property is a relation-bound array of objects read as a subsheet.
+     * 
+     * The item object and relation binding are validated when preparing the datasheet.
+     * 
+     * @return bool
+     */
+    public function isBoundToSubsheet() : bool;
+
+    /**
+     * Object schema of array items, or NULL for non-arrays and non-object arrays.
+     * 
+     * @return APIObjectSchemaInterface|null
+     */
+    public function getItemsObjectSchema() : ?APIObjectSchemaInterface;
+
+    /**
+     * Whether this property is only available in responses.
+     * 
+     * Read-only properties are excluded from automatic import parsing and mappings.
+     * 
+     * @return bool
+     */
+    public function isReadOnly() : bool;
+
+    /**
      * 
      * @return bool
      */
@@ -43,6 +75,13 @@ interface APIPropertyInterface
      * @return string|null
      */
     public function getAttributeAlias() : ?string;
+
+    /**
+     * Relation path from the parent object to the nested collection.
+     * 
+     * @return string|null
+     */
+    public function getRelationAlias() : ?string;
 
     /**
      * 

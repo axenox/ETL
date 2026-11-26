@@ -9,3 +9,4 @@ This app adds data flows and tools to design and run them. Data flows can be use
 - [Excel-uploads for data flows](DataFlows/Excel_uploads.md)
 - Best practice
 	- [SQL flows](Designing_data_flows/SQL_flows_best_practices.md)
+- [Developer documentation](Docs/Development/index.md)

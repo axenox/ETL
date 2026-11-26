@@ -32,6 +32,7 @@ use exface\Core\Interfaces\Model\MetaAttributeInterface;
  * Each schema property the following cusotm OpenAPI properties:
  * 
  * - `x-attribute-alias` - the meta model attribute this property is bound to
+ * - `x-relation-alias` - the relation path to the objects in a nested array
  * - `x-lookup` - the Uxon object to look up for this property
  * - `x-calculation` - the calculation expression for this property
  * - `x-custom-attribute` - create a custom attribute for the object right here (for export-steps only)
@@ -51,6 +52,22 @@ use exface\Core\Interfaces\Model\MetaAttributeInterface;
  * generated absolutely freely. Other options of the property may use placeholders, that will be filled with
  * values from the data sheet.
  * 
+ * ## Using nested DataSheets
+ * 
+ * Bind an array of objects to a relation using `x-relation-alias`. Its `items`
+ * schema describes the child object and fields. For example, a ticket can include comments:
+ * 
+ * ```json
+ * {
+ *     "type": "array",
+ *     "readOnly": true,
+ *     "x-relation-alias": "ticket_comment",
+ *     "items": {"$ref": "#/components/schemas/ticket_comment"}
+ * }
+ * 
+ * ```
+ * 
+ * 
  * @author  Andrej Kabachnik
  */
 class OpenAPI3Property implements APIPropertyInterface
@@ -58,6 +75,7 @@ class OpenAPI3Property implements APIPropertyInterface
     use OpenAPI3UxonTrait;
     
     const X_ATTRIBUTE_ALIAS = 'x-attribute-alias';
+    const X_RELATION_ALIAS = 'x-relation-alias';
     const X_ATTRIBUTE_GROUP_ALIAS = 'x-attribute-group-alias';
     const X_LOOKUP = 'x-lookup';
     const X_CALCULATION = 'x-calculation';
@@ -71,12 +89,35 @@ class OpenAPI3Property implements APIPropertyInterface
     private $attribute = null;
     private $workbench = null;
 
+    /**
+     * Create a property schema and validate explicit relation bindings.
+     * 
+     * @param OpenAPI3ObjectSchema $objectSchema
+     * @param string $propertyName
+     * @param array<string,mixed> $jsonSchema
+     * @throws InvalidArgumentException
+     */
     public function __construct(OpenAPI3ObjectSchema $objectSchema, string $propertyName, array $jsonSchema)
     {
         $this->name = $propertyName;
         $this->objectSchema = $objectSchema;
         $this->jsonSchema = $jsonSchema;
         $this->workbench = $objectSchema->getAPI()->getWorkbench();
+
+        // Relation bindings must not fall back to the existing scalar-attribute array handling.
+        if (array_key_exists(self::X_RELATION_ALIAS, $jsonSchema)) {
+            if (! is_string($jsonSchema[self::X_RELATION_ALIAS]) || trim($jsonSchema[self::X_RELATION_ALIAS]) === '') {
+                throw new InvalidArgumentException('Invalid x-relation-alias for property "' . $propertyName . '": expecting a non-empty relation path.');
+            }
+            // Attribute values and nested collections use mutually exclusive bindings.
+            if (array_key_exists(self::X_ATTRIBUTE_ALIAS, $jsonSchema)) {
+                throw new InvalidArgumentException('Property "' . $propertyName . '" cannot combine x-attribute-alias and x-relation-alias.');
+            }
+            // Only arrays of objects can be read as nested datasheets.
+            if ($this->getItemsObjectSchema() === null) {
+                throw new InvalidArgumentException('Property "' . $propertyName . '" with x-relation-alias must be an array of objects.');
+            }
+        }
     }
 
     /**
@@ -197,16 +238,64 @@ class OpenAPI3Property implements APIPropertyInterface
     }
 
     /**
-     * The meta model attribute this property is bound to
+     * Bind this property to an attribute value in the metamodel.
+     * 
+     * Use an attribute alias, optionally with a relation path, to read or write a value.
+     * Attribute-bound arrays retain the existing array-to-list import behavior.
+     * To read or replace related objects as a nested collection, use `x-relation-alias` instead.
+     * Do not combine the two bindings on the same property.
      * 
      * @uxon-property x-attribute-alias
      * @uxon-type metamodel:attribute
      * 
+     * {@inheritDoc}
      * @see \axenox\ETL\Interfaces\APISchema\APIPropertyInterface::getAttributeAlias()
      */
     public function getAttributeAlias() : ?string
     {
         return $this->jsonSchema[self::X_ATTRIBUTE_ALIAS] ?? null;
+    }
+
+    /**
+     * Read or replace related records as a nested array of objects.
+     * 
+     * Set this to the relation path from the parent object to the child object.
+     * Define an object schema in `items` with the child's `x-object-alias`.
+     * 
+     * For example, a ticket can include its comments:
+     * 
+     * ```json
+     * {
+     *     "type": "array",
+     *     "readOnly": true,
+     *     "x-relation-alias": "ticket_comment",
+     *     "items": {"$ref": "#/components/schemas/ticket_comment"}
+     * }
+     * 
+     * ```
+     * 
+     * Use the actual relation alias from your metamodel, including a modifier
+     * if required. Mark response-only collections `readOnly` when the schema
+     * is also used by an import route.
+     * 
+     * To write a collection, omit `readOnly` or set it to FALSE. Writes require
+     * a direct one-to-many relation. A supplied array replaces the collection:
+     * existing rows absent from it are deleted, and new rows are created.
+     * An empty array clears the collection; omitting the property leaves it unchanged.
+     * Include a child property bound to its UID attribute to identify existing records.
+     * Child fields use the same attribute and lookup bindings as the parent.
+     * 
+     * Do not combine this binding with `x-attribute-alias` or `x-calculation`.
+     * 
+     * @uxon-property x-relation-alias
+     * @uxon-type metamodel:relation
+     * 
+     * {@inheritDoc}
+     * @see \axenox\ETL\Interfaces\APISchema\APIPropertyInterface::getRelationAlias()
+     */
+    public function getRelationAlias() : ?string
+    {
+        return $this->jsonSchema[self::X_RELATION_ALIAS] ?? null;
     }
 
     /**
@@ -423,6 +512,72 @@ class OpenAPI3Property implements APIPropertyInterface
 
     /**
      * {@inheritDoc}
+     * @see \axenox\ETL\Interfaces\APISchema\APIPropertyInterface::isArray()
+     */
+    public function isArray() : bool
+    {
+        return $this->getPropertyType() === 'array';
+    }
+
+    /**
+     * {@inheritDoc}
+     * @see \axenox\ETL\Interfaces\APISchema\APIPropertyInterface::isBoundToSubsheet()
+     */
+    public function isBoundToSubsheet() : bool
+    {
+        return $this->getRelationAlias() !== null;
+    }
+
+    /**
+     * Define the schema of each object in an array.
+     * 
+     * To read or replace related objects, set `type` to `array` and bind the array's
+     * `x-relation-alias` to the relation path from the parent to the child.
+     * The item schema must have `type: object` and an `x-object-alias` matching
+     * that child object. Its properties select the fields included in each item.
+     * A `$ref` to a component schema can be used instead of an inline schema.
+     * Parents without related records receive an empty array.
+     * 
+     * @uxon-property items
+     * @uxon-type \axenox\ETL\Common\OpenAPI\OpenAPI3ObjectSchema
+     * @uxon-template {"type":"object","x-object-alias":"","properties":{}}
+     * 
+     * @return APIObjectSchemaInterface|null
+     * {@inheritDoc}
+     * @see \axenox\ETL\Interfaces\APISchema\APIPropertyInterface::getItemsObjectSchema()
+     */
+    public function getItemsObjectSchema() : ?APIObjectSchemaInterface
+    {
+        $items = $this->jsonSchema['items'] ?? null;
+        if (! $this->isArray() || ! is_array($items) || ($items['type'] ?? null) !== 'object') {
+            return null;
+        }
+        return new OpenAPI3ObjectSchema($this->objectSchema->getAPI(), $items);
+    }
+
+    /**
+     * Include this property in responses without importing it from requests.
+     * 
+     * Set this to TRUE for response-only fields when read and write routes share
+     * a schema. Automatic import parsing and mappings will skip the property.
+     * This is especially useful for nested collections that should not be replaced
+     * when callers send a previously read response back to a write route.
+     * 
+     * @uxon-property readOnly
+     * @uxon-type boolean
+     * @uxon-default false
+     * 
+     * @return bool
+     * {@inheritDoc}
+     * @see \axenox\ETL\Interfaces\APISchema\APIPropertyInterface::isReadOnly()
+     */
+    public function isReadOnly() : bool
+    {
+        return ($this->jsonSchema['readOnly'] ?? false) === true;
+    }
+
+    /**
+     * {@inheritDoc}
      * @see \axenox\ETL\Interfaces\APISchema\APIPropertyInterface::guessDataType()
      */
     public function guessDataType() : DataTypeInterface
@@ -436,7 +591,7 @@ class OpenAPI3Property implements APIPropertyInterface
      */
     public function isBoundToMetamodel() : bool
     {
-        return $this->isBoundToAttribute();
+        return $this->isBoundToAttribute() || $this->isBoundToSubsheet();
     }
 
     /**

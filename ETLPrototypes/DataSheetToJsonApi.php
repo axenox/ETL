@@ -7,6 +7,8 @@ use exface\Core\CommonLogic\DataSheets\DataColumn;
 use exface\Core\CommonLogic\Model\ConditionGroup;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Exceptions\InvalidArgumentException;
+use exface\Core\Factories\DataSheetFactory;
+use exface\Core\Factories\RelationPathFactory;
 use exface\Core\Interfaces\DataSheets\DataSheetInterface;
 use axenox\ETL\Interfaces\ETLStepResultInterface;
 use exface\Core\DataTypes\StringDataType;
@@ -174,15 +176,7 @@ class DataSheetToJsonApi extends AbstractAPISchemaPrototype
             }
         }
 
-        $content = [];
-        // enforce from sheet defined data types
-        foreach ($fromSheet->getColumns() as $column) {
-            $colName = $column->getName();
-            $values = $column->getValuesNormalized();
-            foreach ($values as $i => $val) {
-                $content[$i][$colName] = $val;
-            }
-        }
+        $content = $this->normalizeDataSheet($fromObjectSchema, $fromSheet);
 
         $requestLogData = $this->loadRequestData($stepData, ['response_body', 'response_header']);
         $this->updateRequestData($requestLogData, $fromObjectSchema, $content, $placeholders);
@@ -191,8 +185,16 @@ class DataSheetToJsonApi extends AbstractAPISchemaPrototype
     }
 
     /**
-     * @param array $fromObjectSchema
-     * @return DataColumn[]
+     * Add response columns and nested-data templates from the API object schema.
+     * 
+     * Nested arrays use the item schema to select child fields. Parent join keys
+     * are loaded as needed but are not included in the returned response-column map
+     * unless the API schema explicitly requests them.
+     * 
+     * @param APIObjectSchemaInterface $fromObjectSchema
+     * @param DataSheetInterface $fromSheet
+     * @return array<string, DataColumn>
+     * @throws InvalidArgumentException
      */
     protected function addColumnsFromSchema(APIObjectSchemaInterface $fromObjectSchema, DataSheetInterface $fromSheet) : array
     {
@@ -203,7 +205,33 @@ class DataSheetToJsonApi extends AbstractAPISchemaPrototype
                 continue;
             }
 
+            $col = null;
             switch (true) {
+                // Object arrays require a matching relation and a child template, not a scalar column.
+                case $propSchema->isBoundToSubsheet():
+                    $itemsSchema = $propSchema->getItemsObjectSchema();
+                    $relationPath = RelationPathFactory::createFromString($fromSheet->getMetaObject(), $propSchema->getRelationAlias());
+                    $nestedObject = $itemsSchema->getMetaObject();
+                    // Reject bindings that would read a different object than the documented array items.
+                    if ($relationPath->isEmpty() || $nestedObject === null || ! $relationPath->getEndObject()->is($nestedObject)) {
+                        throw new InvalidArgumentException('Invalid nested array "' . $propName . '": items must declare an x-object-alias matching the bound relation.');
+                    }
+                    // A calculated value cannot replace the relation used to join parent and child records.
+                    if ($propSchema->isBoundToCalculation()) {
+                        throw new InvalidArgumentException('Cannot combine x-calculation with nested array "' . $propName . '".');
+                    }
+                    $nestedSheet = DataSheetFactory::createFromObject($nestedObject);
+                    $this->addColumnsFromSchema($itemsSchema, $nestedSheet);
+                    $parentKey = $relationPath->getRelationFirst()->getLeftKeyAttribute();
+                    // Keep the parent identity available until Core has attached the nested records.
+                    if (! $fromSheet->getColumns()->getByAttribute($parentKey)) {
+                        $fromSheet->getColumns()->addFromAttribute($parentKey, true);
+                    }
+                    $col = $fromSheet->getColumns()->addFromExpression($propSchema->getRelationAlias(), $propName);
+                    // addFromExpression may return a new, unattached column when a base-sheet column already exists.
+                    $col = $fromSheet->getColumns()->get($col->getName());
+                    $col->setNestedDataTemplate($nestedSheet->exportUxonObject());
+                    break;
                 // calculations like ´=Sum(attribute_alias) o. =Format(attribute_alias)´
                 case $propSchema->isBoundToCalculation():
                     $col = $fromSheet->getColumns()->addFromExpression($propSchema->getCalculationExpression(), $propName);
@@ -220,6 +248,53 @@ class DataSheetToJsonApi extends AbstractAPISchemaPrototype
         }
 
         return $requestedColumns;
+    }
+
+    /**
+     * Normalize requested response fields, including nested arrays of objects.
+     * 
+     * Scalar values use the column's datatype normalization. Nested values are
+     * projected recursively using the item schema, without Core's datasheet
+     * wrapper or automatically loaded keys. Empty child collections remain arrays.
+     * 
+     * @param APIObjectSchemaInterface $schema
+     * @param DataSheetInterface $sheet
+     * @return array<int, array<string, mixed>>
+     * @throws InvalidArgumentException
+     */
+    protected function normalizeDataSheet(APIObjectSchemaInterface $schema, DataSheetInterface $sheet) : array
+    {
+        $content = [];
+        foreach ($schema->getProperties() as $propName => $property) {
+            // Structural API properties are not columns of this business-object datasheet.
+            if (! $property->isBoundToMetamodel()) {
+                continue;
+            }
+            $column = $sheet->getColumns()->get($propName);
+            // A missing requested column indicates an incomplete response, not an optional field.
+            if ($column === null) {
+                throw new InvalidArgumentException('Missing response column "' . $propName . '".');
+            }
+            if ($column->getNestedDataTemplateUxon() !== null && $property->isBoundToSubsheet()) {
+                $itemsSchema = $property->getItemsObjectSchema();
+                // Core stores child records in a datasheet wrapper; expose only the requested item fields.
+                foreach ($column->getValues(false) as $rowIdx => $value) {
+                    // Do not turn malformed nested data into a success-shaped empty collection.
+                    if (! is_array($value) || ! isset($value['rows']) || ! is_array($value['rows'])) {
+                        throw new InvalidArgumentException('Invalid nested data in response column "' . $propName . '" at row ' . $rowIdx . '.');
+                    }
+                    $nestedSheet = DataSheetFactory::createFromUxon($sheet->getWorkbench(), $column->getNestedDataTemplateUxon());
+                    $nestedSheet->addRows($value['rows']);
+                    $content[$rowIdx][$propName] = array_values($this->normalizeDataSheet($itemsSchema, $nestedSheet));
+                }
+            } else {
+                // Preserve the existing normalization for ordinary scalar columns.
+                foreach ($column->getValuesNormalized() as $rowIdx => $value) {
+                    $content[$rowIdx][$propName] = $value;
+                }
+            }
+        }
+        return $content;
     }
 
     /**
