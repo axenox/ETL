@@ -12,6 +12,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use axenox\ETL\Interfaces\OpenApiFacadeInterface;
+use axenox\ETL\Interfaces\ResponseValidationConfigInterface;
 use exface\Core\Interfaces\WorkbenchInterface;
 use exface\Core\Exceptions\DataTypes\JsonSchemaValidationError;
 use cebe\openapi\spec\OpenApi;
@@ -36,12 +37,19 @@ final class OpenApiValidationMiddleware implements MiddlewareInterface
     private array $excludePatterns = [];
 
     private $verboseUrlParam = null;
-    
-    public function __construct(OpenApiFacadeInterface $facade, array $excludePatterns = [], string $verboseUrlParam = null)
+
+    private ?int $maxResponseValidationBytes;
+
+    /**
+     * A null response limit leaves the size unlimited; negative limits are treated as zero.
+     * The limit affects response validation only, not request validation or response delivery.
+     */
+    public function __construct(OpenApiFacadeInterface $facade, array $excludePatterns = [], string $verboseUrlParam = null, ?int $maxResponseValidationBytes = null)
     {
         $this->facade = $facade;
         $this->excludePatterns = $excludePatterns;
         $this->verboseUrlParam = $verboseUrlParam;
+        $this->maxResponseValidationBytes = $maxResponseValidationBytes === null ? null : max(0, $maxResponseValidationBytes);
     }
 
     /**
@@ -135,10 +143,32 @@ final class OpenApiValidationMiddleware implements MiddlewareInterface
         $response = $handler->handle($request);
         
         // 3. Validate response
-        $responseValidator = $builder->getResponseValidator();
         $statusCode = $response->getStatusCode();
         // just validate successful response if there is any - 204 has none as RFC9110 defines
         if ($statusCode >= 200 && $statusCode < 300 && $statusCode != 204) {
+            $limit = $this->maxResponseValidationBytes;
+            // Route configuration is loaded after middleware construction, so read its overrides here.
+            if ($this->facade instanceof ResponseValidationConfigInterface) {
+                if (! $this->facade->isResponseValidationEnabled()) {
+                    $this->facade->getWorkbench()->getLogger()->warning(
+                        'Skipping OpenAPI response validation: disabled for webservice {path}.',
+                        ['path' => $request->getUri()->getPath()]
+                    );
+                    return $response;
+                }
+                $limit = $this->facade->getMaxResponseValidationBytes() ?? $limit;
+            }
+            // Unknown sizes remain validated; the size check must not consume the response stream.
+            $size = $response->getBody()->getSize();
+            if ($limit !== null && $size !== null && $size > $limit) {
+                $this->facade->getWorkbench()->getLogger()->warning(
+                    'Skipping OpenAPI response validation: response size is {size} bytes, exceeding the limit of {limit} bytes.',
+                    ['size' => $size, 'limit' => $limit]
+                );
+                return $response;
+            }
+
+            $responseValidator = $builder->getResponseValidator();
             try {
                 $responseValidator->validate($matchedOASOperation, $response);
             } catch (ValidationFailed $exception) {

@@ -8,6 +8,7 @@ use axenox\ETL\Facades\Middleware\RequestLoggingMiddleware;
 use axenox\ETL\Factories\APISchemaFactory;
 use axenox\ETL\Interfaces\APISchema\APISchemaInterface;
 use axenox\ETL\Interfaces\ApiSchemaFacadeInterface;
+use axenox\ETL\Interfaces\ResponseValidationConfigInterface;
 use exface\Core\CommonLogic\UxonObject;
 use exface\Core\Exceptions\InvalidArgumentException;
 use exface\Core\Exceptions\UnavailableError;
@@ -42,7 +43,7 @@ use stdClass;
  * @author Andrej Kabachnik
  * 
  */
-class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterface, ApiSchemaFacadeInterface
+class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterface, ApiSchemaFacadeInterface, ResponseValidationConfigInterface
 {
     // TODO: move all OpenApiFacadeInterface methods to OpenAPI3 schema class
 
@@ -50,6 +51,8 @@ class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterfac
 	private $openApiCache = [];
     private RequestLoggingMiddleware $loggingMiddleware;
     private $verbose = null;
+    private bool $responseValidationEnabled = true;
+    private ?int $maxResponseValidationBytes = null;
     private $routePath = null;
 
     /**
@@ -249,7 +252,12 @@ class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterfac
 		$middleware[] = new RouteConfigLoader($this, $ds, 'local_url', 'config_uxon','version', $this->getUrlRouteDefault(), self::REQUEST_ATTRIBUTE_NAME_ROUTE );
 		$middleware[] = new RouteAuthenticationMiddleware($this, [], true);
 		$middleware[] = $loggingMiddleware;
-        $middleware[] = new OpenApiValidationMiddleware($this, $excludePattern);
+        $middleware[] = new OpenApiValidationMiddleware(
+            $this,
+            $excludePattern,
+            null,
+            $this->getDefaultMaxResponseValidationBytes()
+        );
 		$middleware[] = new OpenApiMiddleware($this, $this->buildHeadersCommon(), '/.*openapi\\.json$/');
 		$middleware[] = new SwaggerUiMiddleware($this, $this->buildHeadersCommon(), '/.*swaggerui$/', 'openapi.json');
 		
@@ -515,10 +523,13 @@ class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterfac
      * Configure the validation options for this facade.
      * Set verbose true if the validation should produce a detailed multiple result error message on error.
      * Set to false if you want the request to be fast, resulting in a short and single error message on error.
+     * Set response.enabled to false to skip response validation. Set
+     * response.skip_if_larger_than_mb to an integer to override the global response
+     * validation limit (1 MB = 1048576 bytes); negative values are treated as zero.
      *
      * @uxon-property validation
      * @uxon-type object
-     * @uxon-template {"verbose": false}
+     * @uxon-template {"verbose": false, "response": {"enabled": true, "skip_if_larger_than_mb": 20}}
      *
      * @param UxonObject $uxon
      * @return AbstractHttpFacade
@@ -529,7 +540,52 @@ class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterfac
             $this->verbose = $verbose;
         }
 
+        if ($uxon->hasProperty('response')) {
+            $response = $uxon->getProperty('response');
+            if (! $response instanceof UxonObject) {
+                throw new InvalidArgumentException('validation.response must be an object.');
+            }
+            if ($response->hasProperty('enabled')) {
+                $enabled = $response->getProperty('enabled');
+                if (! is_bool($enabled)) {
+                    throw new InvalidArgumentException('validation.response.enabled must be a boolean.');
+                }
+                $this->responseValidationEnabled = $enabled;
+            }
+            if ($response->hasProperty('skip_if_larger_than_mb')) {
+                $this->maxResponseValidationBytes = $this->responseValidationLimitToBytes(
+                    $response->getProperty('skip_if_larger_than_mb'),
+                    'validation.response.skip_if_larger_than_mb'
+                );
+            }
+        }
+
         return $this;
+    }
+
+    protected function getDefaultMaxResponseValidationBytes(): int
+    {
+        $key = 'FACADE.VALIDATION.RESPONSE.SKIP_IF_LARGER_THAN_MB';
+        return $this->responseValidationLimitToBytes($this->getConfig()->getOption($key), $key);
+    }
+
+    private function responseValidationLimitToBytes($maxMb, string $name): int
+    {
+        // Check for overflow before converting MiB to bytes.
+        if (! is_int($maxMb) || $maxMb > intdiv(PHP_INT_MAX, 1048576)) {
+            throw new InvalidArgumentException($name . ' must be an integer within the supported size range.');
+        }
+        return max(0, $maxMb) * 1048576;
+    }
+
+    public function isResponseValidationEnabled(): bool
+    {
+        return $this->responseValidationEnabled;
+    }
+
+    public function getMaxResponseValidationBytes(): ?int
+    {
+        return $this->maxResponseValidationBytes;
     }
 
     public function isVerbose(): ?bool
