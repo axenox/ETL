@@ -1,5 +1,16 @@
 # Testing axenox.ETL
 
+## PHPUnit unit tests
+
+Run from the ETL directory using the host installation's PHPUnit runner:
+
+```powershell
+phpunit --configuration phpunit.xml.dist --testsuite unit
+```
+
+For attribute-bound OpenAPI enum generation only, append
+`--filter OpenAPI3ObjectSchemaTest`. These tests do not require a database.
+
 ## Web services: nested data
 
 Run these checks from the ETL directory:
