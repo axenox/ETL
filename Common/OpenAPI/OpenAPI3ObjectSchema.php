@@ -6,12 +6,18 @@ use axenox\ETL\Interfaces\APISchema\APIObjectSchemaInterface;
 use axenox\ETL\Interfaces\APISchema\APIPropertyInterface;
 use exface\Core\CommonLogic\Model\Expression;
 use exface\Core\CommonLogic\UxonObject;
+use exface\Core\DataTypes\BooleanDataType;
 use exface\Core\DataTypes\JsonDataType;
+use exface\Core\DataTypes\MarkdownDataType;
+use exface\Core\DataTypes\NumberDataType;
+use exface\Core\DataTypes\NumberEnumDataType;
 use exface\Core\DataTypes\StringDataType;
+use exface\Core\DataTypes\StringEnumDataType;
 use exface\Core\Exceptions\InvalidArgumentException;
 use exface\Core\Factories\DataSheetFactory;
 use exface\Core\Factories\FormulaFactory;
 use exface\Core\Factories\MetaObjectFactory;
+use exface\Core\Interfaces\DataTypes\EnumDataTypeInterface;
 use exface\Core\Interfaces\Model\MetaObjectInterface;
 use JsonPath\JsonObject;
 
@@ -217,6 +223,51 @@ class OpenAPI3ObjectSchema implements APIObjectSchemaInterface
                     }
                     
                     unset ($schema['properties'][$propertyName]);
+                    break;
+                    
+                // Auto-populated OpenAPI enum for enum attributes if not overwritten in OpenAPI
+                case isset($property[OpenAPI3Property::X_ATTRIBUTE_ALIAS])
+                    && ! array_key_exists('enum', $property)
+                    && ! in_array($property['type'] ?? null, ['array', 'object'], true):
+                    $dataType = $object->getAttribute($property[OpenAPI3Property::X_ATTRIBUTE_ALIAS])->getDataType();
+                    // Only auto-add enum if the property type matches the data type of the attribute!
+                    // There can be cases where we need to accept string value labels for numeric enums
+                    // (statuses) - in this case, there will be a string OpenAPI property for a numeric
+                    // attribute - so the real enum values would fail OpenAPI validation.
+                    /*
+                     * TODO what do we do with string enums? Ideally we should accept both - values and labels.
+                     * This can work conditionally. For a string enum mapping "N" → "New", this would allow both through OpenAPI validation:
+                     * The target enum parser can then translate "New" into "N" during import, but:
+                     * Label matching is case-sensitive: "new" won’t match "New".
+                     * It matches display labels. With the default show_values: true, that may mean "N New" rather than "New".
+                     * Duplicate labels resolve to the first match.
+                     * A label identical to another enum’s value is treated as that value.
+                     * So it can work with `show_values: false` and unique, exact labels—but simply adding raw labels to OpenAPI isn’t universally safe.
+                     */
+                    $typeMatches = match ($property['type'] ?? null) {
+                        'integer', 'number' => $dataType instanceof NumberDataType,
+                        'string' => $dataType instanceof StringDataType,
+                        'boolean' => $dataType instanceof BooleanDataType,
+                        default => false
+                    };
+                    if ($dataType instanceof EnumDataTypeInterface && $typeMatches) {
+                        $schema['properties'][$propertyName]['enum'] = $dataType->getValues();
+                        // Dynamic enum display labels may already include the value; use their raw labels instead.
+                        $labels = $dataType instanceof StringEnumDataType || $dataType instanceof NumberEnumDataType
+                            ? $dataType->toArray()
+                            : $dataType->getLabels();
+                        $valueDescriptions = [];
+                        foreach ($labels as $value => $label) {
+                            $valueDescriptions[] = '- ' . MarkdownDataType::escapeCodeInline((string) $value)
+                                . ' - ' . MarkdownDataType::escapeString($label);
+                        }
+                        if ($valueDescriptions !== []) {
+                            $description = $property['description'] ?? '';
+                            $schema['properties'][$propertyName]['description'] = $description
+                                . ($description !== '' ? "\n\n" : '')
+                                . "Allowed values:\n\n" . implode("\n", $valueDescriptions);
+                        }
+                    }
                     break;
             }
         }

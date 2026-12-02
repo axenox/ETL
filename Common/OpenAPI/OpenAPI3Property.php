@@ -245,6 +245,29 @@ class OpenAPI3Property implements APIPropertyInterface
      * To read or replace related objects as a nested collection, use `x-relation-alias` instead.
      * Do not combine the two bindings on the same property.
      * 
+     * For scalar properties bound to an attribute with an enum data type, the published 
+     * OpenAPI schema automatically includes an `enum` with the data type's allowed values.
+     * A Markdown list of value-label pairs is appended to the property's `description`,
+     * keeping any existing description. This makes the meaning of each value visible
+     * in Swagger UI without changing the values sent by callers.
+     * An explicitly configured `enum` and its description are kept unchanged.
+     * Automatic enrichment only applies when the declared OpenAPI `type` matches
+     * the attribute's data type: `integer` or `number` for numeric attributes,
+     * `string` for string attributes, and `boolean` for boolean attributes.
+     * If the types differ, neither the enum nor its label list is added, so APIs
+     * that recalculate or translate attribute values can use a different type.
+     * 
+     * For example, if `STATUS` allows `NEW` and `DONE`, this property receives
+     * `"enum": ["NEW", "DONE"]` automatically:
+     * 
+     * ```json
+     * {
+     *     "type": "string",
+     *     "x-attribute-alias": "STATUS"
+     * }
+     * 
+     * ```
+     * 
      * @uxon-property x-attribute-alias
      * @uxon-type metamodel:attribute
      * 
