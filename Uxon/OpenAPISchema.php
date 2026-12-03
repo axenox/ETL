@@ -136,6 +136,7 @@ class OpenAPISchema extends UxonSchema
                                 }
                             }
                         }
+                        $json['required'] = array_values($json['required']);
                         $editbaleAttrRows[] = [
                             'UID' => $obj->getId(),
                             'NAME' => $presetName, 
