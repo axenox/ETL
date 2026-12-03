@@ -12,7 +12,13 @@ use exface\Core\Interfaces\Model\MetaObjectInterface;
 /**
  * A builder that creates a schema from a MetaObjectInterface.
  * 
- * @author miriam.seitz
+ * UXON templates for OpenAPI object schemas mark non-editable attributes with
+ * `"readOnly": true`. These properties are included in responses but skipped by
+ * automatic import parsing and mappings. Editable attributes are generated without
+ * the `readOnly` flag. Import templates still include only editable attributes,
+ * with `required` kept as a JSON array after filtering.
+ * 
+ * @author Miiriam Seitz
  *
  */
 class OpenAPI3MetaModelSchemaBuilder
@@ -105,6 +111,10 @@ class OpenAPI3MetaModelSchemaBuilder
             $properties[] = $attribute->getAlias();
             $schema = array_merge($schema, JsonDataType::convertDataTypeToJsonSchemaType($attribute->getDataType()));
             
+            if (! $attribute->isEditable()) {
+                $schema['readOnly'] = true;
+            }
+
             if ($attribute->isRequired() === false){
                 $schema['nullable'] = true;
             }
