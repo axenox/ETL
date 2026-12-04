@@ -175,7 +175,11 @@ final class OpenApiValidationMiddleware implements MiddlewareInterface
                 $message = $exception instanceof AddressValidationFailed ? $exception->getVerboseMessage() : $exception->getMessage();
                 if ($this->isVerbose($request) && $this->hasJsonBody($response)) {
                     try {
-                        $schema = $this->facade->getResponseBodySchemaForCurrentRoute($request, $statusCode);
+                        $schema = $this->facade->getResponseBodySchemaForCurrentRoute(
+                            $request,
+                            $statusCode,
+                            $response->getHeaderLine('Content-Type')
+                        );
                         $json = $response->getBody()->__toString();
                         JsonDataType::validateJsonSchema($json, $schema);
                     } catch (JsonSchemaValidationError $e) {

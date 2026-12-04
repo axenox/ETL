@@ -40,10 +40,11 @@ interface OpenApiFacadeInterface extends FacadeInterface
      *
      * @param ServerRequestInterface $request
      * @param int $responseCode
+     * @param string|null $contentType Actual response media type, preferred over the request's Accept header.
      * @return object
      * @throws JSONPathException
      */
-    public function getResponseBodySchemaForCurrentRoute(ServerRequestInterface $request, int $responseCode) : object;
+    public function getResponseBodySchemaForCurrentRoute(ServerRequestInterface $request, int $responseCode, ?string $contentType = null) : object;
 
     /**
      * @param ServerRequestInterface $request

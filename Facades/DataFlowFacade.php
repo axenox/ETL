@@ -1,7 +1,6 @@
 <?php
 namespace axenox\ETL\Facades;
 
-use axenox\ETL\Common\AbstractOpenApiPrototype;
 use axenox\ETL\Common\OpenAPI\OpenAPI3;
 use axenox\ETL\Common\WebFlowTask;
 use axenox\ETL\Facades\Middleware\RequestLoggingMiddleware;
@@ -53,7 +52,6 @@ class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterfac
     private $verbose = null;
     private bool $responseValidationEnabled = true;
     private ?int $maxResponseValidationBytes = null;
-    private $routePath = null;
 
     /**
 	 * {@inheritDoc}
@@ -410,10 +408,11 @@ class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterfac
      * {@inheritDoc}
      * @see \axenox\ETL\Interfaces\OpenApiFacadeInterface::getResponseBodySchemaForCurrentRoute()
      */
-    public function getResponseBodySchemaForCurrentRoute(ServerRequestInterface $request, int $responseCode): object
+    public function getResponseBodySchemaForCurrentRoute(ServerRequestInterface $request, int $responseCode, ?string $contentType = null): object
     {
         $jsonPath = '$.paths.[#routePath#].[#methodType#].responses.' . $responseCode;
-        $contentType = $request->getHeader('accept')[0];
+        $contentType = $contentType ?? $request->getHeaderLine('Accept');
+        $contentType = trim(explode(';', $contentType, 2)[0]);
         return $this->getJsonSchemaFromOpenApiByRef($request, $jsonPath, $contentType);
     }
 
@@ -423,11 +422,7 @@ class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterfac
      */
     public function getJsonSchemaFromOpenApiByRef(ServerRequestInterface $request, string $jsonPath, string $contentType): object
     {
-        /** @var \axenox\ETL\Interfaces\APISchema\APISchemaInterface $openApiSchema */
-        $openApiSchema = $this->openApiCache[$request->getUri()->getPath()];
-        // FIXME this always throws an error. It gets called by the OpenApiValidationMiddleware
-        // when that finds an error and wants details.
-        $openApiSchema->getRouteRouteForRequest($request);
+        $openApiSchema = $this->getOpenApiJson($request);
         $jsonPath = $this->findSchemaPathInOpenApiJson($request, $jsonPath, $contentType);
         $schema = $this->findJsonDataByRef($openApiSchema, $jsonPath);
         if ($schema === null) {
@@ -480,7 +475,11 @@ class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterfac
         $jsonPath .= '.content.[#ContentType#].schema';
         return str_replace(
             ['[#routePath#]', '[#methodType#]', '[#ContentType#]'],
-            [$routePath, $methodType, $contentType],
+            [
+                '[' . json_encode($routePath, JSON_UNESCAPED_SLASHES) . ']',
+                $methodType,
+                '[' . json_encode($contentType, JSON_UNESCAPED_SLASHES) . ']'
+            ],
             $jsonPath);
     }
 
@@ -494,13 +493,13 @@ class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterfac
     {
         $jsonPathFinder = new JSONPath($openApiSchema);
         $refSchema = $jsonPathFinder->find($jsonPath)->getData()[0] ?? null;
-        if ($refSchema != null) {
+        if ($refSchema !== null && isset($refSchema['$ref'])) {
             $refSchema = str_replace('#', '$', $refSchema['$ref']);
             $refSchema = str_replace('/', '.', $refSchema);
             return $jsonPathFinder->find($refSchema)->getData()[0] ?? null;
         }
 
-        return null;
+        return $refSchema;
     }
 
     /**
@@ -509,14 +508,7 @@ class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterfac
      */
     public function getRoutePath(ServerRequestInterface $request, array $routeModel = null): string
     {
-        if ($this->routePath !== null) {
-            return $this->routePath;
-        }
-
-        $path = $request->getUri()->getPath();
-        $routeComponents = AbstractOpenApiPrototype::extractUrlComponents($path);
-        $this->routePath = $routeComponents['route'];
-        return $this->routePath;
+        return RouteConfigLoader::getRoutePath($request);
     }
 
     /**
