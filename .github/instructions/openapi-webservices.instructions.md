@@ -195,6 +195,7 @@ Reuse the `Item` component above and add this operation under `/items`:
 {
   "get": {
     "parameters": [
+      {"name": "limit", "in": "query", "required": true, "schema": {"type": "integer", "minimum": 1, "maximum": 1000}},
       {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0}}
     ],
     "responses": {
@@ -219,7 +220,7 @@ For an export step whose `from_object` is the item object:
 ```json
 {
   "schema_name": "Item",
-  "row_limit": 100,
+  "row_limit": "[#~parameter:limit#]",
   "row_offset": "[#~parameter:offset#]",
   "base_data_sheet": {
     "sorters": [{"attribute_alias": "CODE", "direction": "ASC"}]
@@ -277,6 +278,51 @@ list response above unless a wrapped shape has been verified end to end.
 Do not assume the export preset's pagination envelope is emitted automatically.
 Likewise, do not assume multiple export steps concatenate or recursively merge
 arbitrary response bodies correctly.
+
+## Best practices
+
+### Allow paging on reading services
+
+Expose both `limit` and `offset` query parameters on list-reading operations,
+and connect them to `DataSheetToJsonApi`'s `row_limit` and `row_offset` as shown
+in the [minimal export contract](#minimal-export-contract). Declaring parameters
+in OpenAPI alone does not apply pagination to the DataSheet.
+
+- Validate `limit` as an integer greater than zero with an explicit maximum
+  appropriate for the service; the example uses 1000. Require it unless the
+  flow supplies a verified, bounded fallback. Missing limits otherwise allow
+  unbounded reads; an OpenAPI `default` alone does not supply that fallback.
+- Validate `offset` as a nonnegative integer. It is the number of records to
+  skip, not a page number; omission starts at zero.
+- Use a deterministic ordering with a unique tie-breaker, normally the UID.
+  Keep the ordering and filters unchanged between page requests. An explicit
+  nonunique sorter is not automatically extended with a UID sorter.
+- For example, request `/items?limit=100&offset=0`, then
+  `/items?limit=100&offset=100`. Increase the offset by the requested limit and
+  stop when a page contains fewer records than that limit. An exactly full
+  last page requires one more request returning `[]`.
+- Explain that offset paging is not a snapshot: concurrent inserts, updates,
+  and deletions can shift records between requests.
+- Do not promise total counts or pagination metadata unless implemented and
+  tested. The exporter disables automatic counting and does not automatically
+  construct a pagination envelope.
+- Test the first page, subsequent pages, an offset beyond the end, omitted
+  parameters, and rejected zero/negative/oversized/noninteger values. Verify
+  the HTTP result and actual row count, not just the stored configuration.
+
+### Keep contracts explicit and safe
+
+- Publish only necessary fields. Review generated presets, dynamic properties,
+  and examples before exposing them; use synthetic example values.
+- Keep authorization enabled unless an integration explicitly requires a
+  reviewed bypass. Apply caller-supplied filters through DataSheet conditions,
+  not raw SQL interpolation.
+- Use stable business keys for imports and make lookup failures visible.
+  Choose whole-batch versus partial success deliberately and document it.
+- Mark response-only fields `readOnly`. Document nested collection replacement
+  clearly, especially the difference between omission and an empty array.
+- Version breaking contract changes and verify the published schema against
+  real request/response bodies, including empty results and failure cases.
 
 ## Custom OpenAPI properties
 
