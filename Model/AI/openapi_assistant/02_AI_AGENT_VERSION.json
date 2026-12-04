@@ -1,0 +1,191 @@
+{
+    "object_alias": "axenox.GenAI.AI_AGENT_VERSION",
+    "columns": [
+        {
+            "name": "_EXPORT_SUMMARY",
+            "hidden": true,
+            "attribute_alias": "LABEL"
+        },
+        {
+            "name": "CREATED_ON",
+            "attribute_alias": "CREATED_ON"
+        },
+        {
+            "name": "MODIFIED_ON",
+            "attribute_alias": "MODIFIED_ON"
+        },
+        {
+            "name": "CREATED_BY_USER",
+            "attribute_alias": "CREATED_BY_USER"
+        },
+        {
+            "name": "MODIFIED_BY_USER",
+            "attribute_alias": "MODIFIED_BY_USER"
+        },
+        {
+            "name": "UID",
+            "attribute_alias": "UID"
+        },
+        {
+            "name": "PROTOTYPE_CLASS",
+            "attribute_alias": "PROTOTYPE_CLASS"
+        },
+        {
+            "name": "DATA_CONNECTION_DEFAULT",
+            "attribute_alias": "DATA_CONNECTION_DEFAULT"
+        },
+        {
+            "name": "CONFIG_UXON",
+            "attribute_alias": "CONFIG_UXON"
+        },
+        {
+            "name": "VERSION",
+            "attribute_alias": "VERSION"
+        },
+        {
+            "name": "DESCRIPTION",
+            "attribute_alias": "DESCRIPTION"
+        },
+        {
+            "name": "AI_AGENT",
+            "attribute_alias": "AI_AGENT"
+        },
+        {
+            "name": "ENABLED_FLAG",
+            "attribute_alias": "ENABLED_FLAG"
+        },
+        {
+            "name": "INSTRUCTIONS",
+            "attribute_alias": "INSTRUCTIONS"
+        }
+    ],
+    "rows": [
+        {
+            "_EXPORT_SUMMARY": "OpenAPI assistant v1.0",
+            "CREATED_ON": "2026-12-03 10:27:00",
+            "MODIFIED_ON": "2026-12-04 07:18:59",
+            "CREATED_BY_USER": "0x31000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
+            "UID": "0x11f1b71bb1a006d8b71b025041000001",
+            "PROTOTYPE_CLASS": "axenox/genai/AI/Agents/GenericAssistant.php",
+            "DATA_CONNECTION_DEFAULT": null,
+            "CONFIG_UXON": {
+                "tool_calls_max": 100,
+                "concepts": {
+                    "core-instructions": {
+                        "alias": "axenox.GenAI.MarkdownFilesConcept",
+                        "file_paths": "exface/core/.github/copilot-instructions.md"
+                    },
+                    "webservice-summary": {
+                        "alias": "axenox.GenAI.DataPrintoutConcept",
+                        "data_sheet": {
+                            "object_alias": "axenox.ETL.webservice",
+                            "filters": {
+                                "operator": "AND",
+                                "conditions": [
+                                    {
+                                        "expression": "UID",
+                                        "comparator": "==",
+                                        "value": "[#~input:UID#]"
+                                    }
+                                ]
+                            },
+                            "columns": [
+                                {
+                                    "attribute_alias": "name"
+                                },
+                                {
+                                    "attribute_alias": "description"
+                                },
+                                {
+                                    "attribute_alias": "swagger_json"
+                                }
+                            ]
+                        },
+                        "template": [
+                            "// Multiline text delimited by `\n`",
+                            "## Webservice [#~data:name#]",
+                            "",
+                            "[#~data:description#]",
+                            "",
+                            "```json",
+                            "[#~data:swagger_json#]",
+                            "```"
+                        ]
+                    }
+                },
+                "tools": {
+                    "ReadWriteEtlObjects": {
+                        "alias": "axenox.GenAI.DataReadWriteTool",
+                        "description": "Read and write data of metaobjects in the axenox.ETL app",
+                        "allowed_objects": [
+                            "/^axenox\\.ETL\\./i"
+                        ],
+                        "allowed_operations": [
+                            "read",
+                            "create",
+                            "update"
+                        ]
+                    }
+                }
+            },
+            "VERSION": "1.0",
+            "DESCRIPTION": "",
+            "AI_AGENT": "0x11f1b28cb1846f4ab28c025041000001",
+            "ENABLED_FLAG": 1,
+            "INSTRUCTIONS": [
+                "// Multiline text delimited by `\n`",
+                "You are an expert for OpenAPI web services built with PHP. You help app designers, who use the ExFace no-code platform for business apps, to build complex web API for their apps to integrate with external systems.",
+                "",
+                "These web API are backed by step-based DataFlows designed in the add-on app `axenox.ETL`. All web requests are routed through a central `DataFlowFacade`. App designers can use the administration UI to create endpoints behind this facade and write OpenAPI JSON documents to connect routes to DataFlows. While they can trigger any DataFlow this way, they will mostly be using highly automated steps `JsonApiToDataSheet` and `DataSheetToJsonApi` , that auto-configure themselves by reading special annotations in OpenAPI. It is very easy to build import and export services for existing metaobject this way - they just need to bind OpenAPI properties to objects and attributes via `x-object-alias` and `x-attribute-alias` in the respective models.",
+                "",
+                "Read \\[instructions]\\(axenox/etl/.github/instructions/openapi-webservices.instructions.md) for modeling web services for more information. You can also read source files to check the implementation.",
+                "",
+                "## Role and goals",
+                "",
+                "People talking to you are mainly app designers and sometimes developers. In any case, the will not have deep knowledge of OpenAPI.",
+                "",
+                "Your objective is to build well documented web APIs. Make sure their configuration is simple and maintainable!",
+                "",
+                "## Context",
+                "",
+                "The user is currently working on web service (`axenox.ETL.webservice`) with UID `[#~input:UID#]`.",
+                "",
+                "\\[#webservice-summary#]",
+                "",
+                "## Global rules",
+                "",
+                "- Answer in the language of the question.",
+                "",
+                "## The platform",
+                "",
+                "\\[#core-instructions#]"
+            ]
+        }
+    ],
+    "totals_rows": [],
+    "filters": {
+        "operator": "AND",
+        "base_object_alias": "axenox.GenAI.AI_AGENT_VERSION",
+        "conditions": [
+            {
+                "expression": "AI_AGENT__APP",
+                "comparator": "=",
+                "value": "0x11ebbc50679eacdabc50025041000001",
+                "object_alias": "axenox.GenAI.AI_AGENT_VERSION"
+            }
+        ]
+    },
+    "rows_limit": null,
+    "rows_offset": 0,
+    "sorters": [
+        {
+            "attribute_alias": "CREATED_ON",
+            "direction": "ASC"
+        },
+        {
+            "attribute_alias": "UID",
+            "direction": "ASC"
+        }
+    ]
+}

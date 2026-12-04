@@ -52,6 +52,12 @@ class ETLApp extends App
         $dataInstaller = new DataInstaller($this->getSelector(), 'Data');
         $dataInstaller->addDataToReplace('axenox.ETL.webservice_type', 'CREATED_ON', 'app');
         $installer->addInstaller($dataInstaller);
+
+        // Built-in AI agents
+        if (class_exists('\\axenox\\GenAI\\Common\\AiAgentInstaller')) {
+            $aiInstaller = new \axenox\GenAI\Common\AiAgentInstaller($this->getSelector());
+            $installer->addInstaller($aiInstaller);
+        }
         
         return $installer;
     }

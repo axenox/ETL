@@ -1,0 +1,109 @@
+{
+    "object_alias": "axenox.GenAI.AI_AGENT_VERSION_SKILL",
+    "columns": [
+        {
+            "name": "_EXPORT_SUMMARY",
+            "hidden": true,
+            "attribute_alias": "LABEL"
+        },
+        {
+            "name": "CREATED_ON",
+            "attribute_alias": "CREATED_ON"
+        },
+        {
+            "name": "MODIFIED_ON",
+            "attribute_alias": "MODIFIED_ON"
+        },
+        {
+            "name": "CREATED_BY_USER",
+            "attribute_alias": "CREATED_BY_USER"
+        },
+        {
+            "name": "MODIFIED_BY_USER",
+            "attribute_alias": "MODIFIED_BY_USER"
+        },
+        {
+            "name": "UID",
+            "attribute_alias": "UID"
+        },
+        {
+            "name": "LABEL",
+            "attribute_alias": "LABEL"
+        },
+        {
+            "name": "DESCRIPTION",
+            "attribute_alias": "DESCRIPTION"
+        },
+        {
+            "name": "AI_AGENT_VERSION",
+            "attribute_alias": "AI_AGENT_VERSION"
+        },
+        {
+            "name": "AI_SKILL",
+            "attribute_alias": "AI_SKILL"
+        }
+    ],
+    "rows": [
+        {
+            "_EXPORT_SUMMARY": "OpenAPI assistant v1.0: Read metamodel",
+            "CREATED_ON": "2026-12-03 13:09:48",
+            "MODIFIED_ON": "2026-12-03 13:09:48",
+            "CREATED_BY_USER": "0x31000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
+            "UID": "0x11f1a60f6f4def54a60f025041000001",
+            "LABEL": "OpenAPI assistant v1.0: Read metamodel",
+            "DESCRIPTION": null,
+            "AI_AGENT_VERSION": "0x11f1b71bb1a006d8b71b025041000001",
+            "AI_SKILL": "0x5a1d8e6c2f3b4a7d9e0c1f2a3b4c5d6e"
+        },
+        {
+            "_EXPORT_SUMMARY": "OpenAPI assistant v1.0: Read code in vendor folder",
+            "CREATED_ON": "2026-12-03 21:13:14",
+            "MODIFIED_ON": "2026-12-03 21:13:14",
+            "CREATED_BY_USER": "0x31000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
+            "UID": "0x11f19e7af84e28309e7a025041000001",
+            "LABEL": "OpenAPI assistant v1.0: Read code in vendor folder",
+            "DESCRIPTION": null,
+            "AI_AGENT_VERSION": "0x11f1b71bb1a006d8b71b025041000001",
+            "AI_SKILL": "0x11f193839b1ab1ec9383025041000001"
+        },
+        {
+            "_EXPORT_SUMMARY": "OpenAPI assistant v1.0: Long-term memory (notes)",
+            "CREATED_ON": "2026-12-03 21:13:46",
+            "MODIFIED_ON": "2026-12-03 21:13:46",
+            "CREATED_BY_USER": "0x31000000000000000000000000000000",
+            "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
+            "UID": "0x11f189730bc739068973025041000001",
+            "LABEL": "OpenAPI assistant v1.0: Long-term memory (notes)",
+            "DESCRIPTION": null,
+            "AI_AGENT_VERSION": "0x11f1b71bb1a006d8b71b025041000001",
+            "AI_SKILL": "0x11f186473c855c8e8647025041000001"
+        }
+    ],
+    "totals_rows": [],
+    "filters": {
+        "operator": "AND",
+        "base_object_alias": "axenox.GenAI.AI_AGENT_VERSION_SKILL",
+        "conditions": [
+            {
+                "expression": "AI_AGENT_VERSION__AI_AGENT__APP",
+                "comparator": "=",
+                "value": "0x11ebbc50679eacdabc50025041000001",
+                "object_alias": "axenox.GenAI.AI_AGENT_VERSION_SKILL"
+            }
+        ]
+    },
+    "rows_limit": null,
+    "rows_offset": 0,
+    "sorters": [
+        {
+            "attribute_alias": "CREATED_ON",
+            "direction": "ASC"
+        },
+        {
+            "attribute_alias": "UID",
+            "direction": "ASC"
+        }
+    ]
+}
