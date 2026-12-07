@@ -2,6 +2,14 @@
   "dataflow": {
     "name": "DataFlow",
     "description": "Configurable step-based background data transformation",
+    "model": {
+      "objects": {
+        "axenox.ETL.flow": "Data flow definitions and configuration",
+        "axenox.ETL.flow_objects": "Objects associated with a data flow",
+        "axenox.ETL.step": "Ordered steps and their configuration within a data flow",
+        "axenox.ETL.step_note": "Notes documenting data flow steps"
+      }
+    },
     "selector":  {
       "class": "\\axenox\\ETL\\Common\\Selectors\\DataFlowSelector",
       "factory": "\\axenox\\ETL\\Factories\\DataFlowFactory::createFromSelector"
@@ -26,6 +34,13 @@
   "dataflow_step": {
     "name": "DataFlow step",
     "description": "Configurable data flow steps that read, transform or write data. Step prototypes require source and target object context.",
+    "model": {
+      "objects": {
+        "axenox.ETL.step": "Step configuration, source and target objects and position within a data flow",
+        "axenox.ETL.etl_prototype": "Read-only PHP-backed step prototypes",
+        "axenox.ETL.etl_uxon_preset": "Recommended example step configurations"
+      }
+    },
     "documentation": {
       "app_docs": "https://github.com/axenox/ETL/blob/1.x-dev/Docs/DataFlows/index.md"
     },
@@ -46,6 +61,14 @@
   "dataflow_webservice": {
     "name": "WebService",
     "description": "Webservices, that call data flows.",
+    "model": {
+      "objects": {
+        "axenox.ETL.webservice": "Web service endpoints and request configuration",
+        "axenox.ETL.webservice_flow": "Assignments of data flows to web services",
+        "axenox.ETL.webservice_type": "Available web service types",
+        "axenox.ETL.openapi_uxon_preset": "Recommended OpenAPI configurations"
+      }
+    },
     "documentation": {
       "app_docs": "https://github.com/axenox/ETL/blob/1.x-dev/Docs/WebServices/index.md"
     }
