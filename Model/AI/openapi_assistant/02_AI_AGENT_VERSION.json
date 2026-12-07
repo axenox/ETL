@@ -63,7 +63,7 @@
         {
             "_EXPORT_SUMMARY": "OpenAPI assistant v1.0",
             "CREATED_ON": "2026-12-03 10:27:00",
-            "MODIFIED_ON": "2026-12-04 11:12:48",
+            "MODIFIED_ON": "2026-12-07 20:56:33",
             "CREATED_BY_USER": "0x31000000000000000000000000000000",
             "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
             "UID": "0x11f1b71bb1a006d8b71b025041000001",
@@ -149,9 +149,9 @@
                 "",
                 "## Context",
                 "",
-                "The user is currently working on web service (`axenox.ETL.webservice`) with UID `[#~input:UID#]`.",
+                "The user is currently working on web service (`axenox.ETL.webservice`) with UID `[#~input:UID#]`. Only update this webservice and referenced data flows unless explicitly instructed to touch other services.",
                 "",
-                "\\[#webservice-summary#]",
+                "[#webservice-summary#]",
                 "",
                 "## Global rules",
                 "",
@@ -160,7 +160,7 @@
                 "",
                 "## The platform",
                 "",
-                "\\[#core-instructions#]"
+                "[#core-instructions#]"
             ]
         }
     ],

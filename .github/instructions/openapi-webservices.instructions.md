@@ -534,6 +534,10 @@ For each bound object schema, publication attempts to generate
 route content, and fills missing property examples from the Full example.
 Required filtering includes required custom attributes as well as schema
 requirements. Explicit property examples take precedence over sampled data.
+Route matching resolves schema references, including array `items` references.
+Generated examples are added alongside manual named examples, such as an empty
+list result; an authored example with the same name is preserved. A media-type
+`example` (singular) is left alone rather than combined with `examples`.
 
 Additional generators belong in `components.examples`, for example:
 
