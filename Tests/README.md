@@ -11,6 +11,10 @@ phpunit --configuration phpunit.xml.dist --testsuite unit
 For attribute-bound OpenAPI enum generation only, append
 `--filter OpenAPI3ObjectSchemaTest`. These tests do not require a database.
 
+For additive `allOf` property reuse, append `--filter OpenAPI3CompositionTest`.
+These tests cover referenced and nested properties, inherited required/read-only
+settings, request envelopes, and conflicting definitions without a database.
+
 ## Web services: nested data
 
 Run these checks from the ETL directory:

@@ -76,6 +76,51 @@ Mark response-only arrays `readOnly: true` when sharing schemas with import
 routes: `JsonApiToDataSheet` excludes read-only properties from input parsing
 and automatic mappings.
 
+## Reusing object properties with allOf
+
+Use `allOf` to extend a reusable object schema without linking every base
+property again. For example, if `ticket` contains the common ticket fields,
+`ticket_details` can add only its comments collection:
+
+```json
+{
+    "ticket_details": {
+        "type": "object",
+        "x-object-alias": "my.App.ticket",
+        "allOf": [
+            {"$ref": "#/components/schemas/ticket"},
+            {
+                "type": "object",
+                "properties": {
+                    "comments": {
+                        "type": "array",
+                        "readOnly": true,
+                        "x-relation-alias": "ticket_comment",
+                        "items": {"$ref": "#/components/schemas/ticket_comment"}
+                    }
+                }
+            }
+        ]
+    }
+}
+```
+
+Set the details step's `schema_name` to `ticket_details`; list steps can
+continue using `ticket`. Imports and exports collect properties from all
+branches, including nested `allOf` and referenced array item schemas. Required
+fields are combined, and inherited bindings and `readOnly` settings are retained.
+Keep `x-object-alias` explicit on the composed component so publication can
+enhance its fields and generate examples.
+
+Composition is additive, not an override mechanism. Repeated property names
+must have identical definitions; conflicting definitions, types or object
+bindings produce an explicit error. `oneOf` and `anyOf` do not select fields
+for automatic mappings.
+
+The original `allOf` constraints remain active during validation. Do not put
+`additionalProperties: false` on a base schema that must accept fields added
+by another branch: in OpenAPI 3.0, each branch validates independently.
+
 ## Writing nested collections
 
 `JsonApiToDataSheet` imports `x-relation-alias` collections using Core's nested

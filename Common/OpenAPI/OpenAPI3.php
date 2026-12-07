@@ -310,7 +310,10 @@ class OpenAPI3 implements APISchemaInterface
      */
     protected function getSchemas() : array
     {
-        return $this->openAPIJsonArray['components']['schemas'];
+        return array_map(
+            [OpenAPI3ObjectSchema::class, 'getEffectiveSchema'],
+            $this->openAPIJsonArray['components']['schemas']
+        );
     }
     
     public function __tostring()
@@ -414,6 +417,10 @@ class OpenAPI3 implements APISchemaInterface
         array                  $examplesToGenerate
     ) : JsonObject
     {
+        $resolvedSchema = new OpenApi($jsonPath->getValue());
+        $resolvedSchema->resolveReferences(new ReferenceContext($resolvedSchema, "/"));
+        $resolvedSchemas = json_decode(json_encode($resolvedSchema->getSerializableData()), true)['components']['schemas'];
+
         if($config->hasOption(self::CFG_EXAMPLE_SAMPLE_COUNT)) {
             $sampleCount = $config->getOption(self::CFG_EXAMPLE_SAMPLE_COUNT);
         } else {
@@ -444,7 +451,7 @@ class OpenAPI3 implements APISchemaInterface
                 $exampleJson = $this->generateExampleFromSchema(
                     $object,
                     '[' . $apiTitle . ']' . $exampleName,
-                    $schema,
+                    $resolvedSchemas[$schemaName],
                     $exampleSchema,
                     $sampleCount
                 );
@@ -488,6 +495,10 @@ class OpenAPI3 implements APISchemaInterface
                 if($fillExampleValues) {
                     $path = "$.components.schemas{$this->toJsonPathKey($schemaName)}.properties";
                     foreach ($exampleJson['value'][0] as $property => $example) {
+                        // Inherited fields stay in their base definition, not a second local properties map.
+                        if (! array_key_exists($property, $schema['properties'] ?? [])) {
+                            continue;
+                        }
                         if($example === null) {
                             continue;
                         }

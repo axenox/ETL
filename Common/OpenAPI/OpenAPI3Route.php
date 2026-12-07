@@ -15,7 +15,7 @@ class OpenAPI3Route implements APIRouteInterface
     public function __construct(OpenAPI3 $model, array $routeData)
     {
         $this->openAPISchema = $model;
-        $this->routeSchema = $routeData;
+        $this->routeSchema = OpenAPI3ObjectSchema::getEffectiveSchema($routeData);
     }
 
     public function getAPI() : APISchemaInterface
@@ -62,13 +62,16 @@ class OpenAPI3Route implements APIRouteInterface
             case $requestSchema['type'] === 'array':
                 $key = $this->getPathToData($requestSchema['items'], $objectAlias);
                 break;
-            case $requestSchema['type'] === 'object' && $objectAlias === $requestSchema['x-object-alias'] ?? null:
+            case $requestSchema['type'] === 'object' && $objectAlias === ($requestSchema['x-object-alias'] ?? null):
                 $key = null;
                 break;
             case $requestSchema['type'] === 'object':
                 foreach ($requestSchema['properties'] as $propertyName => $propertyValue) {
                     switch (true) {
-                        case $objectAlias === $propertyValue['x-object-alias'] ?? null:
+                        case $objectAlias === ($propertyValue['x-object-alias'] ?? null):
+                            return $propertyName;
+                        case ($propertyValue['type'] ?? null) === 'array'
+                            && $objectAlias === ($propertyValue['items']['x-object-alias'] ?? null):
                             return $propertyName;
                         case $propertyValue['type'] === 'array':
                         case $propertyValue['type'] === 'object':

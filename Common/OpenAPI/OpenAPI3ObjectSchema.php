@@ -50,6 +50,7 @@ class OpenAPI3ObjectSchema implements APIObjectSchemaInterface
 
     public function __construct(OpenAPI3 $model, array $jsonSchema)
     {
+        $jsonSchema = self::getEffectiveSchema($jsonSchema);
         $this->openAPISchema = $model;
         $this->jsonSchema = $jsonSchema;
 
@@ -101,7 +102,8 @@ class OpenAPI3ObjectSchema implements APIObjectSchemaInterface
     public function getProperties() : array
     {
         if ($this->properties === null) {
-            foreach ($this->jsonSchema['properties'] as $propName => $propSchema) {
+            $this->properties = [];
+            foreach ($this->jsonSchema['properties'] ?? [] as $propName => $propSchema) {
                 $this->properties[$propName] = new OpenAPI3Property($this, $propName, $propSchema);
             }
         }
@@ -142,6 +144,60 @@ class OpenAPI3ObjectSchema implements APIObjectSchemaInterface
     }    
 
     /**
+     * Collects properties and mapping metadata from reference-resolved allOf schemas.
+     *
+     * Keeps allOf constraints intact for validation. Composition is additive:
+     * repeated properties must have identical definitions, not conflicting overrides.
+     *
+     * @param array<string,mixed> $schema
+     * @return array<string,mixed>
+     * @throws InvalidArgumentException
+     */
+    public static function getEffectiveSchema(array $schema) : array
+    {
+        $properties = [];
+        $required = [];
+        $metadata = [];
+        $parts = array_map([self::class, 'getEffectiveSchema'], $schema['allOf'] ?? []);
+        $parts[] = $schema;
+        foreach ($parts as $part) {
+            if (isset($part['$ref'])) {
+                throw new InvalidArgumentException('Resolve OpenAPI references before collecting allOf properties.');
+            }
+            foreach ($part['properties'] ?? [] as $name => $property) {
+                $property = self::getEffectiveSchema($property);
+                if (isset($properties[$name]) && $properties[$name] !== $property) {
+                    throw new InvalidArgumentException('Conflicting allOf definitions for OpenAPI property "' . $name . '". Reuse one definition instead of overriding it.');
+                }
+                $properties[$name] = $property;
+            }
+            $required = array_values(array_unique(array_merge($required, $part['required'] ?? [])));
+            foreach ($part as $name => $value) {
+                // Only mapping annotations and type are projected; validation keywords stay in allOf.
+                if ($name !== 'type' && ! str_starts_with($name, 'x-')) {
+                    continue;
+                }
+                if (in_array($name, ['type', self::X_OBJECT_ALIAS], true)
+                    && isset($metadata[$name]) && $metadata[$name] !== $value) {
+                    throw new InvalidArgumentException('Conflicting allOf "' . $name . '" in OpenAPI schema.');
+                }
+                $metadata[$name] = $value;
+            }
+        }
+        $schema = array_replace($schema, $metadata);
+        if ($properties !== [] || array_key_exists('properties', $schema)) {
+            $schema['properties'] = $properties;
+        }
+        if ($required !== [] || array_key_exists('required', $schema)) {
+            $schema['required'] = $required;
+        }
+        if (isset($schema['items']) && is_array($schema['items'])) {
+            $schema['items'] = self::getEffectiveSchema($schema['items']);
+        }
+        return $schema;
+    }
+
+    /**
      * Renders templates for attribute groups or data-driven properties in the given schema
      * 
      * @param array $property
@@ -150,7 +206,10 @@ class OpenAPI3ObjectSchema implements APIObjectSchemaInterface
      */
     public static function enhanceSchema(array $schema, MetaObjectInterface $object) : array
     {
-        $properties = $schema['properties'];
+        foreach ($schema['allOf'] ?? [] as $index => $part) {
+            $schema['allOf'][$index] = self::enhanceSchema($part, $object);
+        }
+        $properties = $schema['properties'] ?? [];
         foreach ($properties as $propertyName => $property) {
             switch (true) {
                 // x-attribute-group-alias

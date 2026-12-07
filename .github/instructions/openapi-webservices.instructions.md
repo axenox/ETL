@@ -312,6 +312,12 @@ in OpenAPI alone does not apply pagination to the DataSheet.
 
 ### Keep contracts explicit and safe
 
+- Prefer one reusable component schema per metaobject within each OpenAPI JSON
+  document. Reference it across routes and share it between imports and exports,
+  using `readOnly` for response-only fields rather than creating separate schemas.
+  Multiple schemas with the same `x-object-alias` remain supported, but use them
+  only in exceptional cases where genuinely different contracts are necessary.
+  Explain the reason and set `schema_name` explicitly on affected steps.
 - Publish only necessary fields. Review generated presets, dynamic properties,
   and examples before exposing them; use synthetic example values.
 - Keep authorization enabled unless an integration explicitly requires a
@@ -406,6 +412,16 @@ An export calculation instead uses object attributes, for example
 `"x-calculation": "=Concatenate(CODE, ' ', NAME)"`.
 
 ### Nested collections
+
+Object schemas can reuse base properties through `allOf`, including `$ref`
+branches and nested array item schemas. Keep `x-object-alias` explicit on
+composed component schemas for enhancement and example generation. Import/export
+mapping combines inherited properties and required fields without changing
+read-only settings. Composition is additive: repeated property definitions must
+be identical, and conflicting types or object bindings fail explicitly.
+Do not close an extensible base with `additionalProperties: false`; OpenAPI 3.0
+validates each `allOf` branch independently. `oneOf`/`anyOf` are not mapping
+alternatives.
 
 ```json
 {
