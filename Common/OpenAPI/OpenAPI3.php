@@ -55,6 +55,9 @@ use stdClass;
  * Power-UI automagically generates two API examples for every object schema: "Minimum" (only required properties) and
  * "Full" (all properties). You can expand upon these, by either writing additional manual examples or by
  * adding more example generators. 
+ *
+ * Request examples filtered by required fields use the route's own schema, including `allOf` and
+ * local `required` lists. Shared component and response examples keep their component requirements.
  * 
  * ### Manual Examples
  * 
@@ -419,7 +422,8 @@ class OpenAPI3 implements APISchemaInterface
     {
         $resolvedSchema = new OpenApi($jsonPath->getValue());
         $resolvedSchema->resolveReferences(new ReferenceContext($resolvedSchema, "/"));
-        $resolvedSchemas = json_decode(json_encode($resolvedSchema->getSerializableData()), true)['components']['schemas'];
+        $resolvedDocument = json_decode(json_encode($resolvedSchema->getSerializableData()), true);
+        $resolvedSchemas = $resolvedDocument['components']['schemas'];
 
         if($config->hasOption(self::CFG_EXAMPLE_SAMPLE_COUNT)) {
             $sampleCount = $config->getOption(self::CFG_EXAMPLE_SAMPLE_COUNT);
@@ -464,31 +468,24 @@ class OpenAPI3 implements APISchemaInterface
                     }
                     $jsonPath->set($pathToExample, $exampleJson);
 
-                    // We have to add a reference to the example in "paths", but getting the correct path
-                    // is not trivial. The Path reference may be named differently than the component it
-                    // represents. To identify the correct path, we need to match object aliases, which would
-                    // be difficult with array accessors, which is why we use JSONPath.
-                    //
-                    // The path searches for all paths that have a property "content" anywhere in their structure
-                    // that matches these conditions:
-                    // - It has a child named "examples". 
-                    // - It has a child named "schema" with a property "x-attribute-alias".
-                    // - Said property is equal to the object alias of our $object.
-                    $schemaFilter = "[?(@.schema..x-object-alias == '{$object->getAliasWithNamespace()}')]";
-                    $referencePath = "$.paths..content{$schemaFilter}";
-
-                    // Ensure folder.
-                    if(empty($jsonPath->get($referencePath . ".examples"))) {
-                        $jsonPath->add($referencePath, [], 'examples');
-                    }
-
-                    // Add reference.
-                    $reference = '#/components/examples/' . $exampleName;
-                    $jsonPath->add(
-                        $referencePath . ".examples",
-                        [ '$ref' => $reference ],
+                    $this->addComponentExampleReferences(
+                        $jsonPath,
+                        $resolvedDocument,
+                        $objectAlias,
                         $exampleName
                     );
+
+                    if (($exampleSchema[self::X_REQUIRED_FOR_API] ?? null) !== null) {
+                        $this->addRequestExamples(
+                            $jsonPath,
+                            $resolvedDocument,
+                            $object,
+                            $exampleName,
+                            $exampleSchema,
+                            $apiTitle,
+                            $sampleCount
+                        );
+                    }
                 }
 
                 // Fill missing example values.
@@ -513,6 +510,123 @@ class OpenAPI3 implements APISchemaInterface
         }
         
         return $jsonPath;
+    }
+
+    /**
+     * Links generated examples using resolved bindings without replacing authored examples.
+     *
+     * @param JsonObject $jsonPath
+     * @param array<string,mixed> $document Reference-resolved OpenAPI document.
+     * @param string $objectAlias
+     * @param string $exampleName
+     * @return void
+     */
+    protected function addComponentExampleReferences(
+        JsonObject $jsonPath,
+        array $document,
+        string $objectAlias,
+        string $exampleName
+    ) : void
+    {
+        foreach ($document['paths'] ?? [] as $path => $pathItem) {
+            foreach ($pathItem as $method => $operation) {
+                if (! is_array($operation)) {
+                    continue;
+                }
+                $containers = [];
+                if (isset($operation['requestBody'])) {
+                    $containers['.requestBody'] = $operation['requestBody'];
+                }
+                foreach ($operation['responses'] ?? [] as $status => $response) {
+                    $containers['.responses' . $this->toJsonPathKey((string) $status)] = $response;
+                }
+                foreach ($containers as $containerPath => $container) {
+                    foreach ($container['content'] ?? [] as $mediaType => $media) {
+                        $schema = OpenAPI3ObjectSchema::getEffectiveSchema($media['schema'] ?? []);
+                        $rowSchema = ($schema['type'] ?? null) === 'array' ? ($schema['items'] ?? []) : $schema;
+                        if (($rowSchema[OpenAPI3ObjectSchema::X_OBJECT_ALIAS] ?? null) !== $objectAlias
+                            || isset($media['examples'][$exampleName]) || array_key_exists('example', $media)) {
+                            continue;
+                        }
+                        $mediaPath = '$.paths' . $this->toJsonPathKey($path) . $this->toJsonPathKey($method)
+                            . $containerPath . '.content' . $this->toJsonPathKey($mediaType);
+                        if (empty($jsonPath->get($mediaPath . '.examples'))) {
+                            $jsonPath->set($mediaPath . '.examples', []);
+                        }
+                        $jsonPath->set($mediaPath . '.examples' . $this->toJsonPathKey($exampleName), [
+                            '$ref' => '#/components/examples/' . $exampleName
+                        ]);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Publishes route-specific required/optional examples without changing shared component examples.
+     *
+     * @param JsonObject $jsonPath
+     * @param array<string,mixed> $document Reference-resolved OpenAPI document before example injection.
+     * @param MetaObjectInterface $object
+     * @param string $exampleName
+     * @param array<string,mixed> $generator
+     * @param string $apiTitle
+     * @param int $sampleCount
+     * @return void
+     */
+    protected function addRequestExamples(
+        JsonObject $jsonPath,
+        array $document,
+        MetaObjectInterface $object,
+        string $exampleName,
+        array $generator,
+        string $apiTitle,
+        int $sampleCount
+    ) : void
+    {
+        foreach ($document['paths'] ?? [] as $path => $pathItem) {
+            foreach ($pathItem as $method => $operation) {
+                if (! is_array($operation)) {
+                    continue;
+                }
+                foreach ($operation['requestBody']['content'] ?? [] as $mediaType => $media) {
+                    $schema = OpenAPI3ObjectSchema::getEffectiveSchema($media['schema'] ?? []);
+                    $isArray = ($schema['type'] ?? null) === 'array';
+                    $rowSchema = $isArray ? ($schema['items'] ?? []) : $schema;
+                    if (($rowSchema[OpenAPI3ObjectSchema::X_OBJECT_ALIAS] ?? null) !== $object->getAliasWithNamespace()) {
+                        continue;
+                    }
+                    $mediaPath = '$.paths' . $this->toJsonPathKey($path) . $this->toJsonPathKey($method)
+                        . '.requestBody.content' . $this->toJsonPathKey($mediaType);
+                    // Explicit examples are owned by the API author, not the generator.
+                    if (isset($media['examples'][$exampleName])) {
+                        $jsonPath->set(
+                            $mediaPath . '.examples' . $this->toJsonPathKey($exampleName),
+                            $media['examples'][$exampleName]
+                        );
+                        continue;
+                    }
+
+                    $routeExampleName = $exampleName . '_' . sha1(json_encode([$path, $method, $mediaType]));
+                    $example = $this->generateExampleFromSchema(
+                        $object,
+                        '[' . $apiTitle . ']' . $routeExampleName,
+                        $rowSchema,
+                        $generator,
+                        $sampleCount
+                    );
+                    if (! $isArray) {
+                        $example['value'] = $example['value'][0];
+                    }
+
+                    // Keep values in components so the existing scrambling pass also covers these examples.
+                    $jsonPath->set('$.components.examples' . $this->toJsonPathKey($routeExampleName), $example);
+                    $jsonPath->set($mediaPath . '.examples' . $this->toJsonPathKey($exampleName), [
+                        '$ref' => '#/components/examples/' . $routeExampleName
+                    ]);
+                }
+            }
+        }
     }
 
     /**
@@ -705,7 +819,7 @@ class OpenAPI3 implements APISchemaInterface
             }
 
             // Scramble example schemas.
-            foreach ($jsonPath->getJsonObjects('$.components.examples[*].value[*].*') as $example) {
+            foreach ($jsonPath->getJsonObjects('$.components.examples[*].value') as $example) {
                 $example->set('$', $this->scrambleValue($example->getValue()));
             }
         } catch (\Throwable $e) {
@@ -885,7 +999,7 @@ class OpenAPI3 implements APISchemaInterface
             $values[$name] = $exampleValue;
         }
         
-        return ['value' => [$values]]; 
+        return ['value' => [$values === [] ? new stdClass() : $values]];
     }
     
     protected function getBuiltInExampleName(string $key, ConfigurationInterface $config) : string
