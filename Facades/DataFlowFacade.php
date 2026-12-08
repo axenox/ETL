@@ -340,15 +340,14 @@ class DataFlowFacade extends AbstractHttpFacade implements OpenApiFacadeInterfac
         if (! $schema instanceof OpenAPI3) {
             throw new FacadeRoutingError('Cannot get OpenAPI.json from non-OpenAPI route!');
         }
-        $version = $request->getAttribute(self::REQUEST_ATTRIBUTE_NAME_ROUTE)['version'];
-        if ($version === null) {
-
-        }
-
         $basePath = $this->getUrlRouteDefault();
-        $routePath = StringDataType::substringAfter($path, $basePath, $path);
-        $webserviceBase = StringDataType::substringBefore($routePath, '/', '', true, true) . '/';
-        $basePath .= '/' . ltrim($webserviceBase, "/");
+        $components = RouteConfigLoader::extractUrlComponents($path, $basePath);
+        $basePath .= '/' . $components[RouteConfigLoader::ROUTE_NAME_ATTRIBUTE];
+        $version = $components[RouteConfigLoader::ROUTE_VERSION_ATTRIBUTE];
+        if ($version !== null) {
+            $basePath .= '/' . $version;
+        }
+        $basePath .= '/';
 
         $json = $schema->publish($basePath);
 		$openApiJson = json_decode($json, true);
