@@ -27,14 +27,6 @@
             "attribute_alias": "UID"
         },
         {
-            "name": "LABEL",
-            "attribute_alias": "LABEL"
-        },
-        {
-            "name": "DESCRIPTION",
-            "attribute_alias": "DESCRIPTION"
-        },
-        {
             "name": "AI_AGENT_VERSION",
             "attribute_alias": "AI_AGENT_VERSION"
         },
@@ -51,8 +43,6 @@
             "CREATED_BY_USER": "0x31000000000000000000000000000000",
             "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
             "UID": "0x11f1a60f6f4def54a60f025041000001",
-            "LABEL": "OpenAPI assistant v1.0: Read metamodel",
-            "DESCRIPTION": null,
             "AI_AGENT_VERSION": "0x11f1b71bb1a006d8b71b025041000001",
             "AI_SKILL": "0x5a1d8e6c2f3b4a7d9e0c1f2a3b4c5d6e"
         },
@@ -63,8 +53,6 @@
             "CREATED_BY_USER": "0x31000000000000000000000000000000",
             "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
             "UID": "0x11f19e7af84e28309e7a025041000001",
-            "LABEL": "OpenAPI assistant v1.0: Read code in vendor folder",
-            "DESCRIPTION": null,
             "AI_AGENT_VERSION": "0x11f1b71bb1a006d8b71b025041000001",
             "AI_SKILL": "0x11f193839b1ab1ec9383025041000001"
         },
@@ -75,8 +63,6 @@
             "CREATED_BY_USER": "0x31000000000000000000000000000000",
             "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
             "UID": "0x11f189730bc739068973025041000001",
-            "LABEL": "OpenAPI assistant v1.0: Long-term memory (notes)",
-            "DESCRIPTION": null,
             "AI_AGENT_VERSION": "0x11f1b71bb1a006d8b71b025041000001",
             "AI_SKILL": "0x11f186473c855c8e8647025041000001"
         }
