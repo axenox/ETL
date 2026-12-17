@@ -87,7 +87,7 @@
         {
             "_EXPORT_SUMMARY": "Data flow [axenox.ETL.flow]",
             "CREATED_ON": "2021-02-26 16:44:37",
-            "MODIFIED_ON": "2025-04-08 12:12:49",
+            "MODIFIED_ON": "2026-12-16 21:30:00",
             "CREATED_BY_USER": "0x31000000000000000000000000000000",
             "MODIFIED_BY_USER": "0x31000000000000000000000000000000",
             "UID": "0x11eb90858867906c9085025041000001",
@@ -158,9 +158,9 @@
                                                 ]
                                             },
                                             {
-                                                "caption": "Steps",
                                                 "widgets": [
                                                     {
+                                                        "caption": "Steps",
                                                         "widget_type": "DataTree",
                                                         "object_alias": "axenox.ETL.step",
                                                         "multi_select": true,
